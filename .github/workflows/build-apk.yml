@@ -1,8 +1,14 @@
 name: Build APK
+
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,14 +16,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - name: Find project folder (unpacks a zip if the repo contains one)
+
+      - name: Find project folder (unpacks latest zip if needed)
         id: proj
         run: |
           find_proj() {
@@ -43,13 +52,27 @@ jobs:
           fi
           echo "Project folder: $(dirname "$f")"
           echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+
+      - name: Check Telegram API secrets
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -n "$TG_API_ID" ] && [ -n "$TG_API_HASH" ]; then
+            echo "Mode: TDLib (TG_API_ID and TG_API_HASH are set)"
+          else
+            echo "Mode: Demo (TG_API_ID or TG_API_HASH is empty)"
+          fi
+
       - name: Build debug APK
         working-directory: ${{ steps.proj.outputs.dir }}
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: morphgram-debug
           path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
