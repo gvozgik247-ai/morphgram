@@ -15,7 +15,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+      - name: Find project folder
+        id: proj
+        run: |
+          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path './.git/*' | awk '{ print length($0) " " $0 }' | sort -n | head -n1 | cut -d' ' -f2-)
+          if [ -z "$f" ]; then echo "settings.gradle.kts not found"; exit 1; fi
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
       - name: Build debug APK
+        working-directory: ${{ steps.proj.outputs.dir }}
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -23,4 +30,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: morphgram-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
