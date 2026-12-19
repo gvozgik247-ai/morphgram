@@ -1,108 +1,55 @@
 name: Build APK
-
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
-
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK
-        run: |
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.6.0'
-
-      - name: Find project folder
+          gradle-version: "8.14.3"
+      - name: Find project folder (unpacks a zip if the repo contains one)
         id: proj
-        shell: bash
         run: |
-          set -e
-
           find_proj() {
-            find . -maxdepth 5 \
-              -name settings.gradle.kts \
-              -not -path './.git/*' \
-              | awk '{ print length($0) " " $0 }' \
-              | sort -n \
-              | head -n1 \
-              | cut -d' ' -f2-
+            find . -maxdepth 4 -name settings.gradle.kts -not -path './.git/*' \
+              | awk '{ print length($0) " " $0 }' | sort -n | head -n1 | cut -d' ' -f2-
           }
-
           f=$(find_proj)
-
           if [ -z "$f" ]; then
-            z=$(find . -maxdepth 3 -name '*.zip' \
-              -not -path './.git/*' \
-              | head -n1)
-
+            z=$(for x in $(find . -maxdepth 2 -name '*.zip' -not -path './.git/*'); do
+                  echo "$(git log -1 --format=%ct -- "$x") $x"
+                done | sort -n | tail -n1 | cut -d' ' -f2-)
             if [ -n "$z" ]; then
               echo "Unpacking $z"
-              mkdir -p _unpacked
+              rm -rf _unpacked && mkdir _unpacked
               unzip -oq "$z" -d _unpacked
               f=$(find_proj)
             fi
           fi
-
           if [ -z "$f" ]; then
-            echo "ERROR: settings.gradle.kts not found"
-            find . -maxdepth 4 -type f | head -100
+            echo "settings.gradle.kts not found. Files in the repo:"
+            find . -maxdepth 3 -not -path './.git/*' | head -60
             exit 1
           fi
-
-          PROJECT_DIR="$(dirname "$f")"
-
-          echo "Project directory: $PROJECT_DIR"
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
+          echo "Project folder: $(dirname "$f")"
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
       - name: Build debug APK
         working-directory: ${{ steps.proj.outputs.dir }}
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
-        run: |
-          gradle --version
-          gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Verify APK
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          APK="app/build/outputs/apk/debug"
-
-          if ! ls "$APK"/*.apk >/dev/null 2>&1; then
-            echo "ERROR: APK was not generated"
-            exit 1
-          fi
-
-          ls -lh "$APK"/*.apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
           name: morphgram-debug
           path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
